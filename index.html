@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AMACAD Studio | التصميم المعماري والهندسي</title>
+<meta name="description" content="AMACAD Studio: برنامج تصميم معماري وهندسي ثنائي وثلاثي الأبعاد يعمل من المتصفح.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2714%27 fill=%27%230b1428%27/%3E%3Cpath d=%27M12 52 32 10l20 42h-9L32 28 21 52z%27 fill=%27%231e7cf2%27/%3E%3C/svg%3E">
+<!-- خطوط وأيقونات من CDN -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+<link rel="stylesheet" href="style.css">
+<!-- Three.js عبر importmap -->
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+</head>
+<body>
+<!-- الشريط العلوي -->
+<header class="top">
+  <div class="logo"><svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5db0ff"/><stop offset="1" stop-color="#1e5fe0"/></linearGradient></defs><path d="M8 56 32 6l24 50H45L32 29 19 56z" fill="url(#lg)"/><path d="M22 46h20v6H22z" fill="#e8eefb"/></svg><div><b>AMACAD Studio</b><small>Architectural Design • Engineering • 2D &amp; 3D</small></div></div>
+  <input id="pname" value="مشروعي السكني" aria-label="اسم المشروع">
+  <div class="acts">
+    <button data-a="projects"><i class="fa-solid fa-table-cells-large"></i>المشاريع</button>
+    <button data-a="new"><i class="fa-regular fa-file"></i>جديد</button>
+    <button data-a="save"><i class="fa-regular fa-floppy-disk"></i>حفظ</button>
+    <button data-a="undo"><i class="fa-solid fa-rotate-left"></i>تراجع</button>
+    <button data-a="redo"><i class="fa-solid fa-rotate-right"></i>إعادة</button>
+    <button data-a="import"><i class="fa-solid fa-file-import"></i>استيراد</button>
+    <button data-a="export"><i class="fa-solid fa-file-export"></i>تصدير</button>
+    <button data-a="settings"><i class="fa-solid fa-gear"></i>إعدادات</button>
+    <button data-a="help"><i class="fa-regular fa-circle-question"></i>مساعدة</button>
+  </div>
+</header>
+
+<div class="app">
+  <!-- القائمة الجانبية -->
+  <nav class="side" id="side">
+    <button data-v="2d" class="on"><i class="fa-solid fa-pen-ruler"></i>الرسم المعماري 2D</button>
+    <button data-v="3d"><i class="fa-solid fa-cube"></i>التصميم 3D</button>
+    <button data-v="split"><i class="fa-solid fa-table-columns"></i>عرض مزدوج</button>
+    <button data-tab="floors"><i class="fa-solid fa-layer-group"></i>الطوابق</button>
+    <button data-tab="lib"><i class="fa-solid fa-shapes"></i>العناصر الهندسية</button>
+    <button data-tab="mat"><i class="fa-solid fa-palette"></i>المواد والخامات</button>
+    <button data-tab="err"><i class="fa-solid fa-triangle-exclamation"></i>فحص الأخطاء <em id="ecount">0</em></button>
+    <button data-tab="calc"><i class="fa-solid fa-ruler-combined"></i>القياسات والتقارير</button>
+  </nav>
+
+  <main class="work">
+    <!-- شريط الأدوات -->
+    <div class="tools" id="tools">
+      <button data-t="select" class="on" title="تحديد (V)"><i class="fa-solid fa-arrow-pointer"></i>تحديد</button>
+      <button data-t="wall" title="جدار (W)"><i class="fa-solid fa-border-all"></i>جدار</button>
+      <button data-t="door" title="باب (D)"><i class="fa-solid fa-door-open"></i>باب</button>
+      <button data-t="window" title="نافذة (N)"><i class="fa-regular fa-window-maximize"></i>نافذة</button>
+      <button data-t="column" title="عمود (C)"><i class="fa-solid fa-square"></i>عمود</button>
+      <button data-t="room" title="غرفة (R)"><i class="fa-regular fa-square"></i>غرفة</button>
+      <button data-t="dim" title="أبعاد (M)"><i class="fa-solid fa-arrows-left-right"></i>أبعاد</button>
+      <button data-t="text" title="نص (T)"><i class="fa-solid fa-font"></i>نص</button>
+      <span class="sep"></span>
+      <button data-a="del"><i class="fa-regular fa-trash-can"></i>حذف</button>
+      <button data-a="dup"><i class="fa-regular fa-copy"></i>نسخ</button>
+      <button data-a="rot"><i class="fa-solid fa-rotate-right"></i>تدوير 90°</button>
+      <span class="sep"></span>
+      <label class="chk"><input type="checkbox" id="snap" checked>Snap</label>
+      <label class="chk"><input type="checkbox" id="grid" checked>شبكة</label>
+      <select id="unit" aria-label="الوحدة"><option value="m">متر</option><option value="cm">سنتيمتر</option><option value="mm">مليمتر</option></select>
+      <button data-a="fit"><i class="fa-solid fa-expand"></i>ملاءمة</button>
+    </div>
+    <div class="stage" id="stage">
+      <div class="pane" id="p2"><canvas id="cv"></canvas><div class="hud" id="hud">جاهز</div></div>
+      <div class="pane" id="p3">
+        <div class="vbar" id="vbar">
+          <button data-c="persp">منظوري</button><button data-c="top">علوي</button><button data-c="front">أمامي</button>
+          <button data-c="back">خلفي</button><button data-c="side">جانبي</button><button data-c="inside">داخلي</button>
+        </div>
+        <div id="gl"></div>
+      </div>
+    </div>
+  </main>
+
+  <!-- لوحة الخصائص والتبويبات -->
+  <aside class="props">
+    <div class="tabs" id="tabs">
+      <button data-tab="props" class="on">الخصائص</button><button data-tab="floors">الطوابق</button><button data-tab="lib">العناصر</button>
+      <button data-tab="mat">المواد</button><button data-tab="err">الأخطاء</button><button data-tab="calc">القياسات</button>
+    </div>
+    <div id="panel"></div>
+  </aside>
+</div>
+<footer class="foot"><span class="dot"></span><span id="status">جاهز</span><span id="zoomv">100%</span><span id="pos"></span></footer>
+<input type="file" id="file" hidden accept=".json,application/json">
+<!-- لوحة إدارة المشاريع -->
+<div class="ov" id="dash" hidden><div class="box">
+  <div class="bh"><div class="logo"><svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="lg2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5db0ff"/><stop offset="1" stop-color="#1e5fe0"/></linearGradient></defs><path d="M8 56 32 6l24 50H45L32 29 19 56z" fill="url(#lg2)"/><path d="M22 46h20v6H22z" fill="#e8eefb"/></svg><div><b>AMACAD Studio</b><small>Architectural Design • Engineering • 2D &amp; 3D</small></div></div>
+    <div class="bb"><button class="btn sm" id="dnew">مشروع جديد</button><button class="btn sm alt" id="dimp">استيراد ملف</button><button class="btn sm alt" id="dclose">متابعة العمل</button></div></div>
+  <h3>مشاريعي</h3><div id="dlist" class="cards"></div>
+  <p class="note">تُحفظ المشاريع تلقائياً داخل هذا المتصفح فقط (localStorage). للاحتفاظ بنسخة آمنة استخدم «تصدير» من بطاقة المشروع أو النسخة الاحتياطية من الإعدادات.</p>
+</div></div>
+<!-- الإعدادات -->
+<div class="ov" id="set" hidden><div class="box sm" id="setbox"></div></div>
+<script type="module" src="script.js"></script>
+</body>
+</html>
