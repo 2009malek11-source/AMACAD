@@ -104,19 +104,31 @@
 
     <!-- المحرر -->
     <div class="tools" id="tools">
-      <button data-t="select" class="on" title="تحديد (V)"><i class="fa-solid fa-arrow-pointer"></i>تحديد</button>
+      <button data-t="select" class="on" title="تحديد (V) — Shift للتحديد المتعدد، واسحب على فراغ لتحديد بإطار"><i class="fa-solid fa-arrow-pointer"></i>تحديد</button>
       <button data-t="wall" title="جدار (W)"><i class="fa-solid fa-border-all"></i>جدار</button>
+      <button data-t="line" title="خط (L)"><i class="fa-solid fa-minus"></i>خط</button>
+      <button data-t="poly" title="مضلع (P)"><i class="fa-solid fa-draw-polygon"></i>مضلع</button>
+      <button data-t="room" title="غرفة (R)"><i class="fa-regular fa-square"></i>غرفة</button>
       <button data-t="door" title="باب (D)"><i class="fa-solid fa-door-open"></i>باب</button>
       <button data-t="window" title="نافذة (N)"><i class="fa-regular fa-window-maximize"></i>نافذة</button>
       <button data-t="column" title="عمود (C)"><i class="fa-solid fa-square"></i>عمود</button>
+      <button data-t="beam" title="كمرة (B)"><i class="fa-solid fa-grip-lines"></i>كمرة</button>
       <button data-t="stair" title="سلم (S)"><i class="fa-solid fa-stairs"></i>سلم</button>
-      <button data-t="room" title="غرفة (R)"><i class="fa-regular fa-square"></i>غرفة</button>
+      <button data-t="axis" title="محور (X)"><i class="fa-solid fa-crosshairs"></i>محور</button>
+      <button data-t="guide" title="خط مساعدة (G) — يلتقط إليه Snap ولا يُطبع"><i class="fa-solid fa-ruler-horizontal"></i>مساعدة</button>
       <button data-t="dim" title="أبعاد (M)"><i class="fa-solid fa-arrows-left-right"></i>أبعاد</button>
       <button data-t="text" title="نص (T)"><i class="fa-solid fa-font"></i>نص</button>
       <span class="sep"></span>
+      <button data-a="copy" title="نسخ (Ctrl+C)"><i class="fa-regular fa-copy"></i>نسخ</button>
+      <button data-a="cut" title="قص (Ctrl+X)"><i class="fa-solid fa-scissors"></i>قص</button>
+      <button data-a="paste" title="لصق (Ctrl+V) — يعمل بين الطوابق أيضاً"><i class="fa-regular fa-paste"></i>لصق</button>
+      <button data-a="dup" title="تكرار العنصر"><i class="fa-regular fa-clone"></i>تكرار</button>
       <button data-a="del" title="حذف (Delete)"><i class="fa-regular fa-trash-can"></i>حذف</button>
-      <button data-a="dup" title="نسخ العنصر"><i class="fa-regular fa-copy"></i>نسخ</button>
       <button data-a="rot" title="تدوير 90°"><i class="fa-solid fa-rotate-right"></i>تدوير</button>
+      <span class="sep"></span>
+      <button data-a="grp" title="تجميع المحدد"><i class="fa-solid fa-object-group"></i>تجميع</button>
+      <button data-a="ungrp" title="فك التجميع"><i class="fa-solid fa-object-ungroup"></i>فك</button>
+      <button data-a="lock" title="قفل / فك قفل المحدد"><i class="fa-solid fa-lock"></i>قفل</button>
       <span class="sep"></span>
       <label class="chk"><input type="checkbox" id="snap" checked>Snap</label>
       <label class="chk"><input type="checkbox" id="grid" checked>شبكة</label>

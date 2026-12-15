@@ -7,7 +7,7 @@ const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const KEY='architect3d.autosave.v1';   // مفتاح قديم للترحيل فقط
 const newState=()=>({name:'مشروعي السكني',floors:[{n:'الطابق الأرضي',h:3,v:true,items:[]}],cur:0});
 let S=newState();                       // حالة المشروع (بالأمتار)
-let tool='select',sel=null,draft=null,drag=null,pan=null,tab='props',uid=1,hist=[],fut=[];
+let tool='select',sel=null,draft=null,drag=null,pan=null,tab='props',uid=1,hist=[],fut=[],sels=new Set(),mq=null,CB=[],pasteN=0;
 let view={x:80,y:60,k:60};              // تحويل العرض: بكسل لكل متر
 const cfg={door:0.9,win:1.2,col:0.3,th:0.2,wh:3};
 const UNITS={m:[1,'m'],cm:[100,'cm'],mm:[1000,'mm']};
@@ -26,6 +26,15 @@ function redo(){if(fut.length){const j=fut.pop();hist.push(j);restore(j);}}
 
 /* ---------- هندسة مساعدة ---------- */
 const len=w=>Math.hypot(w.x2-w.x1,w.y2-w.y1);
+const polyArea=p=>Math.abs(p.reduce((a,q,i)=>{const n=p[(i+1)%p.length];return a+q[0]*n[1]-n[0]*q[1];},0))/2;
+const perim=p=>p.reduce((a,q,i)=>{const n=p[(i+1)%p.length];return a+Math.hypot(n[0]-q[0],n[1]-q[1]);},0);
+const inPoly=(pt,p)=>{let c=false;for(let i=0,j=p.length-1;i<p.length;j=i++)if((p[i][1]>pt.y)!==(p[j][1]>pt.y)&&pt.x<(p[j][0]-p[i][0])*(pt.y-p[i][1])/(p[j][1]-p[i][1])+p[i][0])c=!c;return c;};
+function selected(){   // العناصر المحددة (تحديد واحد أو متعدد أو مجموعة)
+  if(sel==null){sels=new Set();return[];}
+  if(!sels.has(sel))sels=new Set([sel]);
+  return items().filter(i=>sels.has(i.id));
+}
+const selAll=()=>{sels=new Set(items().map(i=>i.id));sel=sels.size?[...sels].at(-1):null;renderPanel();draw();};
 const corners=t=>{const a=t.r*Math.PI/180,c=Math.cos(a),s=Math.sin(a);return[[-t.l/2,-t.w/2],[t.l/2,-t.w/2],[t.l/2,t.w/2],[-t.l/2,t.w/2]].map(([x,y])=>[t.x+x*c-y*s,t.y+x*s+y*c]);};   // زوايا السلم بعد الدوران
 const wpt=(w,u)=>({x:w.x1+(w.x2-w.x1)*u,y:w.y1+(w.y2-w.y1)*u});
 const wallById=id=>items().find(i=>i.id===id);
@@ -34,6 +43,7 @@ function nearestWall(p){let best=null;for(const w of items())if(w.t==='wall'){co
 function snapPt(p,shift,from){
   if($('#snap').checked){
     for(const w of items())if(w.t==='wall')for(const [x,y] of [[w.x1,w.y1],[w.x2,w.y2]])if(Math.hypot(p.x-x,p.y-y)<0.2)return{x,y};
+    for(const g of items())if(g.t==='guide'||g.t==='axis'){const r=distSeg(p,{x:g.x1,y:g.y1},{x:g.x2,y:g.y2});if(r.d<.15)return{x:g.x1+(g.x2-g.x1)*r.u,y:g.y1+(g.y2-g.y1)*r.u};}
     p={x:Math.round(p.x*4)/4,y:Math.round(p.y*4)/4};
   }
   if(shift&&from){Math.abs(p.x-from.x)>Math.abs(p.y-from.y)?p.y=from.y:p.x=from.x;}   // قفل المحور
@@ -67,14 +77,25 @@ function draw(){
     if(o.t==='window'){cx.fillStyle='#3987E8';cx.fillRect(-hw,-2,o.w*k,4);}
     else{cx.strokeStyle=T.door;cx.lineWidth=2;cx.beginPath();cx.moveTo(-hw,0);cx.lineTo(-hw,-o.w*k);cx.stroke();cx.lineWidth=1;cx.beginPath();cx.arc(-hw,0,o.w*k,-Math.PI/2,0);cx.stroke();}
     cx.restore();}
+  for(const q of its)if(q.t==='poly'){cx.beginPath();q.pts.forEach((p,i)=>i?cx.lineTo(X(p[0]),Y(p[1])):cx.moveTo(X(p[0]),Y(p[1])));cx.closePath();cx.globalAlpha=.14;cx.fillStyle='#3987E8';cx.fill();cx.globalAlpha=1;cx.strokeStyle=T.ink;cx.lineWidth=1.5;cx.stroke();const c=q.pts.reduce((a,p)=>[a[0]+p[0]/q.pts.length,a[1]+p[1]/q.pts.length],[0,0]);cx.fillStyle=T.txt;cx.font='12px Cairo';cx.textAlign='center';cx.fillText(polyArea(q.pts).toFixed(2)+' m²',X(c[0]),Y(c[1]));}
+  for(const l of its)if(l.t==='line'||l.t==='beam'||l.t==='axis'||(l.t==='guide'&&!printing)){
+    cx.save();cx.beginPath();cx.moveTo(X(l.x1),Y(l.y1));cx.lineTo(X(l.x2),Y(l.y2));
+    if(l.t==='line'){cx.strokeStyle=T.ink;cx.lineWidth=1.5;}
+    else if(l.t==='beam'){cx.globalAlpha=.45;cx.strokeStyle=T.ink;cx.lineWidth=Math.max(3,l.w*k);cx.setLineDash([10,6]);}
+    else if(l.t==='axis'){cx.strokeStyle='#8e97a4';cx.lineWidth=1;cx.setLineDash([16,4,3,4]);}
+    else{cx.strokeStyle='#2fb3c9';cx.lineWidth=1;cx.setLineDash([5,5]);}
+    cx.stroke();cx.restore();
+    if(l.t==='axis'){const L=len(l)||1,ux=(l.x2-l.x1)/L,uy=(l.y2-l.y1)/L,bx=X(l.x1-ux*.5),by=Y(l.y1-uy*.5);cx.beginPath();cx.arc(bx,by,11,0,7);cx.strokeStyle='#8e97a4';cx.lineWidth=1.2;cx.stroke();cx.fillStyle=T.txt;cx.font='600 12px Cairo';cx.textAlign='center';cx.textBaseline='middle';cx.fillText(l.label,bx,by);cx.textBaseline='alphabetic';}}
   for(const t of its)if(t.t==='stair'){cx.save();cx.translate(X(t.x),Y(t.y));cx.rotate(t.r*Math.PI/180);const L=t.l*k,Wd=t.w*k;cx.fillStyle=T.bg;cx.strokeStyle=T.ink;cx.lineWidth=1.5;cx.fillRect(-L/2,-Wd/2,L,Wd);cx.strokeRect(-L/2,-Wd/2,L,Wd);cx.lineWidth=1;cx.beginPath();for(let i=1;i<t.n;i++){const x=-L/2+L*i/t.n;cx.moveTo(x,-Wd/2);cx.lineTo(x,Wd/2);}cx.moveTo(-L/2+6,0);cx.lineTo(L/2-6,0);cx.lineTo(L/2-14,-5);cx.moveTo(L/2-6,0);cx.lineTo(L/2-14,5);cx.stroke();cx.restore();}
   for(const c of its)if(c.t==='column'){cx.fillStyle=T.ink;cx.fillRect(X(c.x-c.s/2),Y(c.y-c.s/2),c.s*k,c.s*k);}
   for(const d of its)if(d.t==='dim')dim(d.x1,d.y1,d.x2,d.y2,X,Y);
   for(const t of its)if(t.t==='text'){cx.fillStyle=T.ink;cx.font='600 14px Cairo';cx.textAlign='center';cx.fillText(t.s,X(t.x),Y(t.y));}
   // العنصر المحدد
-  const s=sel&&its.find(i=>i.id===sel);if(s){cx.strokeStyle='#3987E8';cx.lineWidth=2;cx.setLineDash([6,4]);const b=bbox(s);cx.strokeRect(X(b.x0)-4,Y(b.y0)-4,(b.x1-b.x0)*k+8,(b.y1-b.y0)*k+8);cx.setLineDash([]);}
+  for(const s of selected()){cx.strokeStyle=s.lock?'#D6A84F':'#3987E8';cx.lineWidth=2;cx.setLineDash([6,4]);const b=bbox(s);cx.strokeRect(X(b.x0)-4,Y(b.y0)-4,(b.x1-b.x0)*k+8,(b.y1-b.y0)*k+8);cx.setLineDash([]);}
+  if(mq){const x=Math.min(mq.x1,mq.x2),y=Math.min(mq.y1,mq.y2),w=Math.abs(mq.x2-mq.x1)*k,h=Math.abs(mq.y2-mq.y1)*k;cx.fillStyle='#3987E822';cx.fillRect(X(x),Y(y),w,h);cx.strokeStyle='#3987E8';cx.lineWidth=1;cx.setLineDash([4,3]);cx.strokeRect(X(x),Y(y),w,h);cx.setLineDash([]);}
   // معاينة الرسم
   if(draft&&draft.cur){cx.strokeStyle='#3987E8';cx.lineWidth=2;cx.setLineDash([6,4]);
+    if(draft.t==='poly'&&draft.pts.length>1){cx.beginPath();draft.pts.forEach((q,i)=>i?cx.lineTo(X(q[0]),Y(q[1])):cx.moveTo(X(q[0]),Y(q[1])));cx.stroke();}
     if(draft.t==='room')cx.strokeRect(X(draft.x1),Y(draft.y1),(draft.cur.x-draft.x1)*k,(draft.cur.y-draft.y1)*k);
     else{cx.beginPath();cx.moveTo(X(draft.x1),Y(draft.y1));cx.lineTo(X(draft.cur.x),Y(draft.cur.y));cx.stroke();dim(draft.x1,draft.y1,draft.cur.x,draft.cur.y,X,Y);}
     cx.setLineDash([]);}
@@ -85,7 +106,8 @@ function dim(x1,y1,x2,y2,X,Y){cx.strokeStyle='#3987E8';cx.fillStyle='#3987E8';cx
   cx.font='600 12px Cairo';cx.textAlign='center';cx.fillText(fmt(Math.hypot(x2-x1,y2-y1)),X((x1+x2)/2),Y((y1+y2)/2)-6);}
 function bbox(i){
   if(i.t==='stair'){const a=i.r*Math.PI/180,c=Math.abs(Math.cos(a)),s=Math.abs(Math.sin(a)),hx=(c*i.l+s*i.w)/2,hy=(s*i.l+c*i.w)/2;return{x0:i.x-hx,y0:i.y-hy,x1:i.x+hx,y1:i.y+hy};}
-  if(i.t==='wall'||i.t==='dim')return{x0:Math.min(i.x1,i.x2),y0:Math.min(i.y1,i.y2),x1:Math.max(i.x1,i.x2),y1:Math.max(i.y1,i.y2)};
+  if(i.pts)return{x0:Math.min(...i.pts.map(p=>p[0])),y0:Math.min(...i.pts.map(p=>p[1])),x1:Math.max(...i.pts.map(p=>p[0])),y1:Math.max(...i.pts.map(p=>p[1]))};
+  if(i.t==='wall'||i.t==='dim'||i.t==='line'||i.t==='axis'||i.t==='guide'||i.t==='beam')return{x0:Math.min(i.x1,i.x2),y0:Math.min(i.y1,i.y2),x1:Math.max(i.x1,i.x2),y1:Math.max(i.y1,i.y2)};
   if(i.t==='room')return{x0:i.x,y0:i.y,x1:i.x+i.w,y1:i.y+i.h};
   if(i.t==='column')return{x0:i.x-i.s/2,y0:i.y-i.s/2,x1:i.x+i.s/2,y1:i.y+i.s/2};
   if(i.t==='text')return{x0:i.x-.5,y0:i.y-.3,x1:i.x+.5,y1:i.y+.1};
@@ -100,8 +122,9 @@ function hit(p){
   }
   for(const o of [...its].reverse()){
     if(o.t==='wall'&&distSeg(p,{x:o.x1,y:o.y1},{x:o.x2,y:o.y2}).d<o.th/2+.1)return o;
-    if(o.t==='dim'&&distSeg(p,{x:o.x1,y:o.y1},{x:o.x2,y:o.y2}).d<.15)return o;
+    if((o.t==='dim'||o.t==='line'||o.t==='axis'||o.t==='guide'||o.t==='beam')&&distSeg(p,{x:o.x1,y:o.y1},{x:o.x2,y:o.y2}).d<Math.max(.15,(o.w||0)/2))return o;
   }
+  for(const o of [...its].reverse())if(o.t==='poly'&&inPoly(p,o.pts))return o;
   for(const o of [...its].reverse())if(o.t==='room'&&p.x>=o.x&&p.x<=o.x+o.w&&p.y>=o.y&&p.y<=o.y+o.h)return o;
   return null;
 }
@@ -113,11 +136,32 @@ cv.addEventListener('pointerdown',e=>{
   cv.setPointerCapture(e.pointerId);const {sx,sy}=pos(e),raw=S2W(sx,sy);
   if(e.button===1||e.button===2||e.altKey||e.code==='Space'){pan={sx,sy,vx:view.x,vy:view.y};return;}
   const p=snapPt({...raw},e.shiftKey,draft&&{x:draft.x1,y:draft.y1});
-  if(tool==='select'){const h=hit(raw);sel=h?h.id:null;if(h)drag={start:p,orig:JSON.parse(JSON.stringify(h)),id:h.id,moved:false};if(h&&tab!=='props')setTab('props');else renderPanel();draw();return;}
+  if(tool==='select'){const h=hit(raw);
+    if(h){
+      if(e.shiftKey){sels.has(h.id)?sels.delete(h.id):sels.add(h.id);sel=sels.size?[...sels].at(-1):null;}
+      else if(!sels.has(h.id)||!sels.has(sel)){sel=h.id;sels=new Set(h.g?items().filter(i=>i.g===h.g).map(i=>i.id):[h.id]);}
+      else sel=h.id;
+      const L=selected();
+      if(L.length&&!h.lock)drag={start:p,origs:new Map(L.map(o=>[o.id,JSON.parse(JSON.stringify(o))])),moved:false};
+      else if(h.lock)status('العنصر مقفل ولن يتحرك. افتح الخصائص لفك القفل.');
+    }else{if(!e.shiftKey){sel=null;sels=new Set();}mq={x1:raw.x,y1:raw.y,x2:raw.x,y2:raw.y};}
+    if(h&&tab!=='props')setTab('props');else renderPanel();draw();return;}
   if(tool==='wall'){
     if(!draft)draft={t:'wall',x1:p.x,y1:p.y,cur:p};
     else{if(Math.hypot(p.x-draft.x1,p.y-draft.y1)>.05){items().push({id:nid(),t:'wall',x1:draft.x1,y1:draft.y1,x2:p.x,y2:p.y,th:cfg.th,h:cfg.wh,color:'#c8c2b8'});commit();}draft={t:'wall',x1:p.x,y1:p.y,cur:p};}
   }
+  else if(tool==='line'||tool==='axis'||tool==='guide'||tool==='beam'){
+    if(!draft)draft={t:tool,x1:p.x,y1:p.y,cur:p};
+    else{const o={id:nid(),t:tool,x1:draft.x1,y1:draft.y1,x2:p.x,y2:p.y};
+      if(Math.hypot(o.x2-o.x1,o.y2-o.y1)>.05){
+        if(tool==='beam'){o.w=.25;o.d=.5;}
+        if(tool==='axis'){const hz=Math.abs(o.x2-o.x1)>=Math.abs(o.y2-o.y1),n=items().filter(i=>i.t==='axis'&&(Math.abs(i.x2-i.x1)>=Math.abs(i.y2-i.y1))===hz).length;o.label=hz?String.fromCharCode(65+n%26):String(n+1);}
+        items().push(o);sel=o.id;commit();}
+      draft=null;}}
+  else if(tool==='poly'){
+    if(!draft)draft={t:'poly',pts:[[p.x,p.y]],x1:p.x,y1:p.y,cur:p};
+    else if(draft.pts.length>=3&&Math.hypot(p.x-draft.pts[0][0],p.y-draft.pts[0][1])<.2)finishPoly();
+    else{draft.pts.push([p.x,p.y]);draft.x1=p.x;draft.y1=p.y;}}
   else if(tool==='dim'){if(!draft)draft={t:'dim',x1:p.x,y1:p.y,cur:p};else{items().push({id:nid(),t:'dim',x1:draft.x1,y1:draft.y1,x2:p.x,y2:p.y});draft=null;commit();}}
   else if(tool==='room'){draft={t:'room',x1:p.x,y1:p.y,cur:p};}
   else if(tool==='door'||tool==='window'){const n=nearestWall(raw);if(n&&n.d<.5){const w=cfg[tool==='door'?'door':'win'];items().push({id:nid(),t:tool,wid:n.w.id,u:n.u,w,sill:tool==='door'?0:0.9,oh:tool==='door'?2.1:1.2});sel=items().at(-1).id;commit();}else status('اقترب من جدار لوضع '+(tool==='door'?'الباب':'النافذة'));}
@@ -132,30 +176,43 @@ cv.addEventListener('pointermove',e=>{
   const p=snapPt({...raw},e.shiftKey,draft&&{x:draft.x1,y:draft.y1});
   $('#pos').textContent=`X: ${p.x.toFixed(2)}  Y: ${p.y.toFixed(2)}`;
   if(draft){draft.cur=p;status(draft.t==='room'?`${fmt(Math.abs(p.x-draft.x1))} × ${fmt(Math.abs(p.y-draft.y1))}`:fmt(Math.hypot(p.x-draft.x1,p.y-draft.y1)));draw();}
-  if(drag){const o=items().find(i=>i.id===drag.id),d=drag.orig,dx=p.x-drag.start.x,dy=p.y-drag.start.y;drag.moved=true;
-    if(o.t==='wall'||o.t==='dim'){o.x1=d.x1+dx;o.y1=d.y1+dy;o.x2=d.x2+dx;o.y2=d.y2+dy;}
-    else if(o.t==='door'||o.t==='window'){const n=nearestWall(raw);if(n&&n.d<.6){o.wid=n.w.id;o.u=Math.min(.98,Math.max(.02,n.u));}}
-    else{o.x=d.x+dx;o.y=d.y+dy;}
+  if(mq){mq.x2=raw.x;mq.y2=raw.y;draw();return;}
+  if(drag){const dx=p.x-drag.start.x,dy=p.y-drag.start.y;drag.moved=true;
+    drag.origs.forEach((d,id)=>{const o=items().find(i=>i.id===id);if(!o)return;
+      if(o.t==='door'||o.t==='window'){if(drag.origs.size===1){const n=nearestWall(raw);if(n&&n.d<.6){o.wid=n.w.id;o.u=Math.min(.98,Math.max(.02,n.u));}}}
+      else if(d.pts)o.pts=d.pts.map(q=>[q[0]+dx,q[1]+dy]);
+      else if('x1' in d){o.x1=d.x1+dx;o.y1=d.y1+dy;o.x2=d.x2+dx;o.y2=d.y2+dy;}
+      else{o.x=d.x+dx;o.y=d.y+dy;}});
     draw();rebuild3D();}
 });
 cv.addEventListener('pointerup',e=>{
   pan=null;
   if(draft&&draft.t==='room'){const c=draft.cur,r={x:Math.min(draft.x1,c.x),y:Math.min(draft.y1,c.y),w:Math.abs(c.x-draft.x1),h:Math.abs(c.y-draft.y1)};
     if(r.w>.3&&r.h>.3){items().unshift({id:nid(),t:'room',...r,name:'غرفة '+(items().filter(i=>i.t==='room').length+1),color:'#fbe8d0'});commit();}draft=null;draw();}
+  if(mq){const x0=Math.min(mq.x1,mq.x2),x1=Math.max(mq.x1,mq.x2),y0=Math.min(mq.y1,mq.y2),y1=Math.max(mq.y1,mq.y2);
+    if(x1-x0>.05||y1-y0>.05){const hits=items().filter(i=>{const b=bbox(i);return b.x0>=x0&&b.x1<=x1&&b.y0>=y0&&b.y1<=y1;});if(e.shiftKey)hits.forEach(i=>sels.add(i.id));else sels=new Set(hits.map(i=>i.id));sel=sels.size?[...sels].at(-1):null;}
+    mq=null;if(tab!=='props'&&sels.size)setTab('props');else renderPanel();draw();}
   if(drag){if(drag.moved)commit();drag=null;}
 });
-cv.addEventListener('dblclick',()=>{if(draft&&draft.t==='wall'){draft=null;draw();}});
+function finishPoly(){
+  if(!draft||draft.t!=='poly')return;
+  const pts=draft.pts.filter((q,i,a)=>!i||Math.hypot(q[0]-a[i-1][0],q[1]-a[i-1][1])>.05);draft=null;
+  if(pts.length>=3){items().push({id:nid(),t:'poly',pts});sel=items().at(-1).id;commit();}else{status('المضلع يحتاج 3 نقاط على الأقل');draw();}
+}
+cv.addEventListener('dblclick',()=>{if(draft&&draft.t==='wall'){draft=null;draw();}else if(draft&&draft.t==='poly')finishPoly();});
 cv.addEventListener('wheel',e=>{e.preventDefault();const {sx,sy}=pos(e),b=S2W(sx,sy),f=e.deltaY<0?1.12:1/1.12;view.k=Math.min(300,Math.max(12,view.k*f));view.x=sx-b.x*view.k;view.y=sy-b.y*view.k;draw();},{passive:false});
 addEventListener('keydown',e=>{
   if(/INPUT|SELECT|TEXTAREA/.test(e.target.tagName))return;
-  const m={v:'select',w:'wall',d:'door',n:'window',c:'column',s:'stair',r:'room',m:'dim',t:'text'}[e.key.toLowerCase()];
-  if(e.key==='Escape'){draft=null;draw();}
+  const m={v:'select',w:'wall',l:'line',p:'poly',d:'door',n:'window',c:'column',b:'beam',s:'stair',x:'axis',g:'guide',r:'room',m:'dim',t:'text'}[e.key.toLowerCase()];
+  if(e.key==='Escape'){if(draft){draft=null;}else{sel=null;sels=new Set();renderPanel();}draw();}
+  else if(e.key==='Enter')finishPoly();
+  else if((e.ctrlKey||e.metaKey)&&['c','x','v','a'].includes(e.key.toLowerCase())){e.preventDefault();const k=e.key.toLowerCase();if(k==='a')selAll();else act({c:'copy',x:'cut',v:'paste'}[k]);}
   else if(e.key==='Delete'||e.key==='Backspace')act('del');
   else if((e.ctrlKey||e.metaKey)&&e.key==='z'){e.preventDefault();undo();}
   else if((e.ctrlKey||e.metaKey)&&e.key==='y'){e.preventDefault();redo();}
   else if(m&&!e.ctrlKey)setTool(m);
 });
-function setTool(t){tool=t;draft=null;$$('#tools [data-t]').forEach(b=>b.classList.toggle('on',b.dataset.t===t));cv.style.cursor=t==='select'?'default':'crosshair';status('الأداة: '+({select:'تحديد',wall:'جدار (انقر لكل نقطة، Esc للإنهاء، Shift لقفل المحور)',door:'باب (انقر على جدار)',window:'نافذة (انقر على جدار)',column:'عمود',stair:'سلم (انقر لوضعه ثم عدّل الخصائص)',room:'غرفة (اسحب مستطيلاً)',dim:'أبعاد (نقطتان)',text:'نص'}[t]));}
+function setTool(t){tool=t;draft=null;$$('#tools [data-t]').forEach(b=>b.classList.toggle('on',b.dataset.t===t));cv.style.cursor=t==='select'?'default':'crosshair';status('الأداة: '+({select:'تحديد',wall:'جدار (انقر لكل نقطة، Esc للإنهاء، Shift لقفل المحور)',door:'باب (انقر على جدار)',window:'نافذة (انقر على جدار)',column:'عمود',line:'خط (نقطتان)',poly:'مضلع (انقر لكل رأس، Enter أو انقر النقطة الأولى للإغلاق)',beam:'كمرة (نقطتان)',axis:'محور (نقطتان)',guide:'خط مساعدة (نقطتان، يلتقط إليه Snap)',stair:'سلم (انقر لوضعه ثم عدّل الخصائص)',room:'غرفة (اسحب مستطيلاً)',dim:'أبعاد (نقطتان)',text:'نص'}[t]));}
 const status=s=>{$('#status').textContent=s;$('#hud').textContent=s;};
 
 /* ---------- الإجراءات ---------- */
@@ -165,11 +222,35 @@ function act(a){
   else if(a==='save'||a==='export'){a==='save'?download(S.name+'.a3d.json',JSON.stringify(S),'application/json'):showExport();}
   else if(a==='open'||a==='projects'){showDash();}else if(a==='import'){$('#file').click();}else if(a==='settings'){showSet();}
   else if(a==='undo')undo();else if(a==='redo')redo();
-  else if(a==='del'&&s){S.floors[S.cur].items=its.filter(i=>i.id!==s.id&&i.wid!==s.id);sel=null;commit();}
-  else if(a==='dup'&&s){const c=JSON.parse(JSON.stringify(s));c.id=nid();for(const k of ['x','x1','x2'])if(k in c)c[k]+=.5;for(const k of ['y','y1','y2'])if(k in c)c[k]+=.5;if(c.t==='door'||c.t==='window')c.u=Math.min(.95,c.u+.1);its.push(c);sel=c.id;commit();}
-  else if(a==='rot'&&s){if(s.t==='stair'){s.r=(s.r+90)%360;commit();}else if(s.t==='wall'||s.t==='dim'){const cx_=(s.x1+s.x2)/2,cy=(s.y1+s.y2)/2,r=(x,y)=>[cx_-(y-cy),cy+(x-cx_)];[s.x1,s.y1]=r(s.x1,s.y1);[s.x2,s.y2]=r(s.x2,s.y2);commit();}else if(s.t==='room'){const cx_=s.x+s.w/2,cy=s.y+s.h/2;[s.w,s.h]=[s.h,s.w];s.x=cx_-s.w/2;s.y=cy-s.h/2;commit();}}
+  else if(a==='del'||a==='cut'){
+    const L=selected();if(!L.length)return;if(a==='cut'){CB=JSON.parse(JSON.stringify(L));pasteN=0;}
+    const D=L.filter(o=>!o.lock);if(!D.length){status('العناصر المحددة مقفلة');return;}
+    const ids=new Set(D.map(o=>o.id));S.floors[S.cur].items=its.filter(i=>!ids.has(i.id)&&!ids.has(i.wid));sel=null;sels=new Set();commit();
+    if(D.length<L.length)status('تم تخطي العناصر المقفلة');}
+  else if(a==='copy'){const L=selected();if(L.length){CB=JSON.parse(JSON.stringify(L));pasteN=0;status(L.length+' عنصر في الحافظة');}}
+  else if(a==='paste'){if(!CB.length){status('الحافظة فارغة');return;}const n=cloneItems(CB,.5*(++pasteN));if(!n.length){status('لا يمكن لصق هذه العناصر هنا');return;}its.push(...n);sels=new Set(n.map(c=>c.id));sel=n.at(-1).id;commit();}
+  else if(a==='dup'){const L=selected();if(!L.length)return;const n=cloneItems(L,.5);its.push(...n);sels=new Set(n.map(c=>c.id));sel=n.at(-1)?.id??null;commit();}
+  else if(a==='grp'){const L=selected();if(L.length<2){status('حدّد عنصرين أو أكثر للتجميع');return;}const g=nid();L.forEach(o=>o.g=g);commit();status('تم تجميع '+L.length+' عناصر');}
+  else if(a==='ungrp'){const L=selected().filter(o=>o.g);if(!L.length){status('لا توجد مجموعة محددة');return;}L.forEach(o=>delete o.g);commit();status('تم فك التجميع');}
+  else if(a==='lock'){const L=selected();if(!L.length)return;const v=!L.every(o=>o.lock);L.forEach(o=>o.lock=v);commit();status(v?'تم القفل':'تم فك القفل');}
+  else if(a==='rot'){
+    const L=selected().filter(o=>!o.lock&&o.t!=='door'&&o.t!=='window');if(!L.length)return;
+    const b=bboxAll(L),cx_=(b.x0+b.x1)/2,cy=(b.y0+b.y1)/2,r=(x,y)=>[cx_-(y-cy),cy+(x-cx_)];
+    L.forEach(o=>{if(o.pts)o.pts=o.pts.map(q=>r(q[0],q[1]));else if('x1' in o){[o.x1,o.y1]=r(o.x1,o.y1);[o.x2,o.y2]=r(o.x2,o.y2);}
+      else if(o.t==='room'){const c=r(o.x+o.w/2,o.y+o.h/2);[o.w,o.h]=[o.h,o.w];o.x=c[0]-o.w/2;o.y=c[1]-o.h/2;}
+      else{[o.x,o.y]=r(o.x,o.y);if(o.t==='stair')o.r=(o.r+90)%360;}});commit();}
   else if(a==='fit')fitView();
   else if(a==='help')alert('اختصارات: V تحديد، W جدار، D باب، N نافذة، C عمود، R غرفة، M أبعاد، T نص.\nعجلة الماوس للتكبير، الزر الأوسط أو Alt للتحريك، Shift لقفل المحور، Esc لإنهاء الرسم، Ctrl+Z/Y تراجع/إعادة.\nالمشروع يُحفظ تلقائياً في المتصفح.');
+}
+function cloneItems(list,off){   // نسخ عناصر مع إعادة ربط الفتحات والمجموعات
+  const m=new Map(),gm=new Map(),out=[];
+  list.forEach(o=>{const c=JSON.parse(JSON.stringify(o));m.set(o.id,nid());c.id=m.get(o.id);delete c.lock;if(c.g){if(!gm.has(c.g))gm.set(c.g,nid());c.g=gm.get(c.g);}out.push(c);});
+  out.forEach(c=>{
+    if(c.t==='door'||c.t==='window'){if(m.has(c.wid))c.wid=m.get(c.wid);else if(wallById(c.wid))c.u=Math.min(.95,c.u+.12);else c.skip=true;}
+    else if(c.pts)c.pts=c.pts.map(q=>[q[0]+off,q[1]+off]);
+    else if('x1' in c){c.x1+=off;c.x2+=off;c.y1+=off;c.y2+=off;}
+    else{c.x+=off;c.y+=off;}});
+  return out.filter(c=>!c.skip);
 }
 function download(name,data,type){const a=document.createElement('a');a.href=URL.createObjectURL(data instanceof Blob?data:new Blob([data],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);}
 $('#file').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f)importFile(f);});
@@ -214,20 +295,26 @@ $('#coll').onclick=()=>{const c=$('#app').classList.toggle('col');try{localStora
 /* ---------- لوحة الخصائص والتبويبات ---------- */
 const row=(l,inp)=>`<div class="row"><label>${l}</label>${inp}</div>`;
 const num=(l,k,v,step=.05)=>row(l,`<input type="number" step="${step}" data-k="${k}" value="${(+v).toFixed(3)}">`);
-const NAMES={wall:'جدار',door:'باب',window:'نافذة',column:'عمود',stair:'سلم',room:'غرفة',dim:'بُعد',text:'نص'};
+const NAMES={wall:'جدار',door:'باب',window:'نافذة',column:'عمود',stair:'سلم',beam:'كمرة',line:'خط',poly:'مضلع',axis:'محور',guide:'خط مساعدة',room:'غرفة',dim:'بُعد',text:'نص'};
 function renderPanel(){
   const P=$('#panel'),its=items(),s=its.find(i=>i.id===sel);
   if(tab==='props'){
+    const ms=selected();
+    if(ms.length>1){P.innerHTML=`<h4>${ms.length} عناصر محددة</h4><button class="btn alt" data-a="grp">تجميع</button><button class="btn alt" data-a="ungrp">فك التجميع</button><button class="btn alt" data-a="lock">قفل / فك القفل</button><button class="btn alt" data-a="copy">نسخ إلى الحافظة</button><button class="btn alt" data-a="rot">تدوير 90° حول المركز</button><button class="btn alt" data-a="del">حذف</button><p class="note">اسحب أي عنصر لتحريك المحدد كله. Shift للإضافة أو الإزالة، وCtrl+A لتحديد الكل.</p>`;P.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>act(b.dataset.a));return;}
     if(!s){P.innerHTML='<h4>خصائص العنصر</h4><p class="note">حدّد عنصراً من المخطط لتعديل خصائصه، أو اختر أداة للرسم.</p>';return;}
     let h=`<h4>${NAMES[s.t]}</h4>`;
     if(s.t==='wall')h+=row('الطول (م)',`<input type="number" step="0.05" id="wlen" value="${len(s).toFixed(2)}">`)+num('الارتفاع (م)','h',s.h)+num('السماكة (م)','th',s.th,.01)+row('اللون',`<input type="color" data-k="color" value="${s.color}">`);
     if(s.t==='door'||s.t==='window')h+=num('العرض (م)','w',s.w)+num('ارتفاع الفتحة (م)','oh',s.oh)+num('ارتفاع الحافة (م)','sill',s.sill)+num('الموضع على الجدار (0-1)','u',s.u,.01);
     if(s.t==='column')h+=num('المقاس (م)','s',s.s,.05)+num('الارتفاع (م)','h',s.h)+row('اللون',`<input type="color" data-k="color" value="${s.color}">`);
     if(s.t==='stair')h+=num('العرض (م)','w',s.w)+num('طول المسير (م)','l',s.l)+num('عدد الدرجات','n',s.n,1)+num('الدوران (درجة)','r',s.r,15)+`<p class="note">ارتفاع الدرجة: ${(S.floors[S.cur].h/s.n*100).toFixed(1)} سم — عمقها: ${(s.l/s.n*100).toFixed(1)} سم</p>`;
+    if(s.t==='beam')h+=num('العرض (م)','w',s.w,.05)+num('العمق (م)','d',s.d,.05)+`<p class="note">الطول: ${len(s).toFixed(2)} م — تُرسم أعلى الطابق في 3D</p>`;
+    if(s.t==='line'||s.t==='axis'||s.t==='guide')h+=(s.t==='axis'?row('الاسم',`<input data-k="label" value="${esc(s.label)}">`):'')+`<p class="note">الطول: ${len(s).toFixed(2)} م</p>`;
+    if(s.t==='poly')h+=`<p class="note">المساحة: ${polyArea(s.pts).toFixed(2)} م² — المحيط: ${perim(s.pts).toFixed(2)} م</p>`;
     if(s.t==='room')h+=row('الاسم',`<input data-k="name" value="${s.name}">`)+num('العرض (م)','w',s.w)+num('الطول (م)','h',s.h)+row('اللون',`<input type="color" data-k="color" value="${s.color}">`)+`<p class="note">المساحة: ${(s.w*s.h).toFixed(2)} م²</p>`;
     if(s.t==='text')h+=row('النص',`<input data-k="s" value="${s.s}">`);
     if(s.t==='dim')h+=`<p class="note">المسافة: ${fmt(len({x1:s.x1,y1:s.y1,x2:s.x2,y2:s.y2}))}</p>`;
-    P.innerHTML=h+'<button class="btn alt" data-a="del">حذف العنصر</button>';
+    h+=row('قفل العنصر',`<input type="checkbox" id="lk" ${s.lock?'checked':''} style="width:auto">`)+(s.g?'<p class="note">ضمن مجموعة (حدّد عنصرها لتحريكها معاً).</p>':'');
+    P.innerHTML=h+'<button class="btn alt" data-a="del">حذف العنصر</button>';$('#lk').onchange=e=>{s.lock=e.target.checked;commit();};
     P.querySelectorAll('[data-k]').forEach(i=>i.addEventListener('change',()=>{const k=i.dataset.k;s[k]=i.type==='number'?+i.value:i.value;if(k==='u')s.u=Math.min(1,Math.max(0,s.u));if(k==='n')s.n=Math.max(2,Math.round(s.n));commit();}));
     const wl=P.querySelector('#wlen');if(wl)wl.addEventListener('change',()=>{const L=Math.max(.1,+wl.value),a=Math.atan2(s.y2-s.y1,s.x2-s.x1);s.x2=s.x1+Math.cos(a)*L;s.y2=s.y1+Math.sin(a)*L;commit();});
     P.querySelector('[data-a=del]').addEventListener('click',()=>act('del'));
@@ -245,8 +332,8 @@ function renderPanel(){
     $('#fh').onchange=e=>{S.floors[S.cur].h=Math.max(2,+e.target.value);commit();};
   }
   else if(tab==='lib'){
-    P.innerHTML='<h4>العناصر الهندسية</h4><p class="note">اختر عنصراً ثم انقر في المخطط. العناصر الداخلية والإنشائية الأخرى (سلالم، أسقف، أثاث، كمرات) غير متوفرة في هذا الإصدار.</p>'+
-    [['wall','جدار','fa-border-all'],['door','باب','fa-door-open'],['window','نافذة','fa-window-maximize'],['column','عمود','fa-square'],['room','غرفة','fa-vector-square']].map(([t,n,i])=>`<div class="list"><button class="item" data-t="${t}"><i class="fa-solid ${i}"></i>${n}</button></div>`).join('')+
+    P.innerHTML='<h4>العناصر الهندسية</h4><p class="note">اختر عنصراً ثم انقر في المخطط. العناصر الداخلية والإنشائية الأخرى (أسقف، أساسات، أثاث) غير متوفرة في هذا الإصدار.</p>'+
+    [['wall','جدار','fa-border-all'],['door','باب','fa-door-open'],['window','نافذة','fa-window-maximize'],['column','عمود','fa-square'],['beam','كمرة','fa-grip-lines'],['stair','سلم','fa-stairs'],['room','غرفة','fa-vector-square']].map(([t,n,i])=>`<div class="list"><button class="item" data-t="${t}"><i class="fa-solid ${i}"></i>${n}</button></div>`).join('')+
     row('سماكة الجدار (م)',`<input type="number" step="0.05" id="cth" value="${cfg.th}">`)+row('ارتفاع الجدار (م)',`<input type="number" step="0.1" id="cwh" value="${cfg.wh}">`)+
     row('عرض الباب (م)',`<select id="cdoor">${[.8,.9,1.2,1.6].map(v=>`<option ${v===cfg.door?'selected':''}>${v}</option>`).join('')}</select>`)+
     row('عرض النافذة (م)',`<select id="cwin">${[.6,1,1.2,1.8,2.4].map(v=>`<option ${v===cfg.win?'selected':''}>${v}</option>`).join('')}</select>`)+
@@ -274,7 +361,7 @@ function renderPanel(){
   }
   else if(tab==='rep'){
     const R=reportData();
-    P.innerHTML='<h4>ملخص المبنى</h4><table>'+[['المشروع',esc(S.name)],['عدد الطوابق',R.fl.length],['إجمالي ارتفاع المبنى',R.fl.reduce((a,f)=>a+f.h,0).toFixed(2)+' م'],['إجمالي مساحة الغرف',R.ra.toFixed(2)+' م²'],['إجمالي أطوال الجدران',R.wl.toFixed(2)+' م'],['الأبواب / النوافذ',R.nd+' / '+R.nwi],['الأعمدة / السلالم',R.nc+' / '+R.ns],['ملاحظات فحص الأخطاء',R.err]].map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('')+'</table>'+
+    P.innerHTML='<h4>ملخص المبنى</h4><table>'+[['المشروع',esc(S.name)],['عدد الطوابق',R.fl.length],['إجمالي ارتفاع المبنى',R.fl.reduce((a,f)=>a+f.h,0).toFixed(2)+' م'],['إجمالي مساحة الغرف',R.ra.toFixed(2)+' م²'],['إجمالي أطوال الجدران',R.wl.toFixed(2)+' م'],['الأبواب / النوافذ',R.nd+' / '+R.nwi],['الأعمدة / السلالم / الكمرات',R.nc+' / '+R.ns+' / '+R.nb],['ملاحظات فحص الأخطاء',R.err]].map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('')+'</table>'+
     '<h4 style="margin-top:14px">تقرير الطوابق</h4><table><tr><th>الطابق</th><th>الارتفاع</th><th>المساحة</th></tr>'+R.fl.map(f=>`<tr><td>${esc(f.n)}</td><td>${f.h.toFixed(2)}</td><td>${f.ra.toFixed(2)} م²</td></tr>`).join('')+'</table>'+
     '<h4 style="margin-top:14px">تقرير المساحات</h4><table>'+(R.rooms.map(r=>`<tr><td>${esc(r.f)} — ${esc(r.name)}</td><td>${r.a.toFixed(2)} م²</td></tr>`).join('')||'<tr><td>لا توجد غرف</td><td></td></tr>')+'</table>'+
     '<button class="btn" id="r_csv">تنزيل التقرير CSV</button><button class="btn alt" id="r_print">طباعة التقرير</button><p class="note">الكميات الأولية للمواد غير متوفرة بعد؛ تُضاف في مرحلة لاحقة عند ربط المواد بالعناصر.</p>';
@@ -283,7 +370,7 @@ function renderPanel(){
   }
   else if(tab==='calc'){
     const c=calc();
-    P.innerHTML='<h4>القياسات والتقارير</h4><table>'+[['عدد الجدران',c.nw],['إجمالي أطوال الجدران',fmt(c.wl)],['مساحة الغرف',c.ra.toFixed(2)+' م²'],['مساحة مغلّف المبنى',c.fp.toFixed(2)+' م²'],['مساحة الواجهات (الجدران)',c.fa.toFixed(2)+' م²'],['عدد الأبواب',c.nd],['عدد النوافذ',c.nwi],['عدد الأعمدة',c.nc],['عدد السلالم',c.ns],['عدد الطوابق',S.floors.length],['إجمالي مساحة الغرف (كل الطوابق)',c.all.toFixed(2)+' م²']].map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('')+'</table>'+
+    P.innerHTML='<h4>القياسات والتقارير</h4><table>'+[['عدد الجدران',c.nw],['إجمالي أطوال الجدران',fmt(c.wl)],['مساحة الغرف',c.ra.toFixed(2)+' م²'],['مساحة مغلّف المبنى',c.fp.toFixed(2)+' م²'],['مساحة الواجهات (الجدران)',c.fa.toFixed(2)+' م²'],['عدد الأبواب',c.nd],['عدد النوافذ',c.nwi],['عدد الأعمدة',c.nc],['عدد السلالم',c.ns],['عدد الكمرات',c.nb],['عدد الطوابق',S.floors.length],['إجمالي مساحة الغرف (كل الطوابق)',c.all.toFixed(2)+' م²']].map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('')+'</table>'+
     '<h4 style="margin-top:14px">الغرف</h4><table>'+(c.rooms.map(r=>`<tr><td>${r.name}</td><td>${(r.w*r.h).toFixed(2)} م² — ${r.w.toFixed(2)}×${r.h.toFixed(2)}</td></tr>`).join('')||'<tr><td>لا توجد غرف</td><td></td></tr>')+'</table><button class="btn" id="rcsv">تنزيل التقرير CSV</button>';
     $('#rcsv').onclick=()=>download(S.name+'-report.csv','\ufeff'+'البند,القيمة\n'+c.rooms.map(r=>`${r.name},${(r.w*r.h).toFixed(2)}`).join('\n'),'text/csv');
   }
@@ -292,11 +379,11 @@ function calc(fl){
   const its=(fl||S.floors[S.cur]).items,W=its.filter(i=>i.t==='wall'),R=its.filter(i=>i.t==='room'),O=its.filter(i=>i.t==='door'||i.t==='window');
   const wl=W.reduce((a,w)=>a+len(w),0),b=bboxAll(W);
   const open=O.reduce((a,o)=>a+o.w*o.oh,0);
-  return{nw:W.length,wl,ra:R.reduce((a,r)=>a+r.w*r.h,0),fp:b?(b.x1-b.x0)*(b.y1-b.y0):0,fa:Math.max(0,W.reduce((a,w)=>a+len(w)*w.h,0)-open),nd:O.filter(o=>o.t==='door').length,nwi:O.filter(o=>o.t==='window').length,nc:its.filter(i=>i.t==='column').length,ns:its.filter(i=>i.t==='stair').length,rooms:R,all:S.floors.reduce((a,f)=>a+f.items.filter(i=>i.t==='room').reduce((x,r)=>x+r.w*r.h,0),0)};
+  return{nw:W.length,wl,ra:R.reduce((a,r)=>a+r.w*r.h,0),fp:b?(b.x1-b.x0)*(b.y1-b.y0):0,fa:Math.max(0,W.reduce((a,w)=>a+len(w)*w.h,0)-open),nd:O.filter(o=>o.t==='door').length,nwi:O.filter(o=>o.t==='window').length,nc:its.filter(i=>i.t==='column').length,ns:its.filter(i=>i.t==='stair').length,nb:its.filter(i=>i.t==='beam').length,rooms:R,all:S.floors.reduce((a,f)=>a+f.items.filter(i=>i.t==='room').reduce((x,r)=>x+r.w*r.h,0),0)};
 }
 function reportData(){   // بيانات التقارير من كل الطوابق (بيانات المشروع الفعلية)
-  const R={fl:[],rooms:[],ra:0,wl:0,nd:0,nwi:0,nc:0,ns:0,err:0},c0=S.cur;
-  S.floors.forEach((f,i)=>{const c=calc(f);R.fl.push({n:f.n,h:f.h,ra:c.ra});c.rooms.forEach(r=>R.rooms.push({f:f.n,name:r.name,a:r.w*r.h}));R.ra+=c.ra;R.wl+=c.wl;R.nd+=c.nd;R.nwi+=c.nwi;R.nc+=c.nc;R.ns+=c.ns;S.cur=i;R.err+=findIssues().length;});
+  const R={fl:[],rooms:[],ra:0,wl:0,nd:0,nwi:0,nc:0,ns:0,nb:0,err:0},c0=S.cur;
+  S.floors.forEach((f,i)=>{const c=calc(f);R.fl.push({n:f.n,h:f.h,ra:c.ra});c.rooms.forEach(r=>R.rooms.push({f:f.n,name:r.name,a:r.w*r.h}));R.ra+=c.ra;R.wl+=c.wl;R.nd+=c.nd;R.nwi+=c.nwi;R.nc+=c.nc;R.ns+=c.ns;R.nb+=c.nb;S.cur=i;R.err+=findIssues().length;});
   S.cur=c0;return R;
 }
 function bboxAll(a){if(!a.length)return null;let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;a.forEach(i=>{const b=bbox(i);x0=Math.min(x0,b.x0);y0=Math.min(y0,b.y0);x1=Math.max(x1,b.x1);y1=Math.max(y1,b.y1);});return{x0,y0,x1,y1};}
@@ -353,6 +440,7 @@ function rebuild3D(){
           cur=Math.max(cur,e);});piece(cur,L,0,w.h);});
       f.items.filter(i=>i.t==='column').forEach(c=>box(G,c.s,c.h,c.s,c.x,off+c.h/2,c.y,0,mat(c.color)));
       f.items.filter(i=>i.t==='stair').forEach(t=>{const rise=f.h/t.n,st=t.l/t.n,a=t.r*Math.PI/180,m=mat(0xb9b2a6);for(let i=0;i<t.n;i++){const lx=-t.l/2+st*(i+.5);box(G,st,rise*(i+1),t.w,t.x+lx*Math.cos(a),off+rise*(i+1)/2,t.y+lx*Math.sin(a),-a,m);}});   // درجات السلم
+      f.items.filter(i=>i.t==='beam').forEach(bm=>{const L=len(bm);if(L<.05)return;const a=Math.atan2(bm.y2-bm.y1,bm.x2-bm.x1);box(G,L,bm.d,bm.w,(bm.x1+bm.x2)/2,off+f.h-bm.d/2,(bm.y1+bm.y2)/2,-a,mat(0x9aa0a8));});   // الكمرات أعلى الطابق
     }
     off+=f.h;});
 }
@@ -374,6 +462,8 @@ function exportAs(x){
     its.filter(i=>i.t==='room').forEach(r=>s+=`<rect x="${r.x*K}" y="${r.y*K}" width="${r.w*K}" height="${r.h*K}" fill="${r.color}"/><text x="${(r.x+r.w/2)*K}" y="${(r.y+r.h/2)*K}" text-anchor="middle" font-size="22">${r.name} ${(r.w*r.h).toFixed(1)}m²</text>`);
     its.filter(i=>i.t==='wall').forEach(w=>s+=`<line x1="${w.x1*K}" y1="${w.y1*K}" x2="${w.x2*K}" y2="${w.y2*K}" stroke="#14213d" stroke-width="${w.th*K}"/>`);
     its.filter(i=>i.t==='door'||i.t==='window').forEach(o=>{const w=wallById(o.wid);if(!w)return;const c=wpt(w,o.u),a=Math.atan2(w.y2-w.y1,w.x2-w.x1);s+=`<line x1="${(c.x-Math.cos(a)*o.w/2)*K}" y1="${(c.y-Math.sin(a)*o.w/2)*K}" x2="${(c.x+Math.cos(a)*o.w/2)*K}" y2="${(c.y+Math.sin(a)*o.w/2)*K}" stroke="${o.t==='door'?'#8b5a2b':'#4aa3ff'}" stroke-width="${w.th*K*.6}"/>`;});
+    its.filter(i=>i.t==='line'||i.t==='axis'||i.t==='beam').forEach(w=>s+=`<line x1="${w.x1*K}" y1="${w.y1*K}" x2="${w.x2*K}" y2="${w.y2*K}" stroke="${w.t==='beam'?'#8e97a4':'#14213d'}" stroke-width="${w.t==='beam'?w.w*K:2}" ${w.t==='line'?'':'stroke-dasharray="14 6"'}/>`);
+    its.filter(i=>i.t==='poly').forEach(q=>s+=`<polygon points="${q.pts.map(p=>p[0]*K+','+p[1]*K).join(' ')}" fill="none" stroke="#14213d" stroke-width="2"/>`);
     its.filter(i=>i.t==='stair').forEach(t=>s+=`<polygon points="${corners(t).map(p=>p[0]*K+','+p[1]*K).join(' ')}" fill="#fff" stroke="#14213d" stroke-width="4"/>`);
     its.filter(i=>i.t==='column').forEach(c=>s+=`<rect x="${(c.x-c.s/2)*K}" y="${(c.y-c.s/2)*K}" width="${c.s*K}" height="${c.s*K}" fill="#14213d"/>`);
     const b=bboxAll(its.filter(i=>i.t!=='door'&&i.t!=='window'))||{x0:0,y0:0,x1:10,y1:10},m=50;
@@ -381,6 +471,8 @@ function exportAs(x){
   else if(x==='dxf'){let d='0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n6\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n';const ln=(l,a,b,c,e)=>d+=`0\nLINE\n8\n${l}\n10\n${a}\n20\n${-b}\n11\n${c}\n21\n${-e}\n`;
     its.filter(i=>i.t==='wall').forEach(w=>ln('WALLS',w.x1,w.y1,w.x2,w.y2));its.filter(i=>i.t==='dim').forEach(w=>ln('DIMS',w.x1,w.y1,w.x2,w.y2));
     its.filter(i=>i.t==='room').forEach(r=>{ln('ROOMS',r.x,r.y,r.x+r.w,r.y);ln('ROOMS',r.x+r.w,r.y,r.x+r.w,r.y+r.h);ln('ROOMS',r.x+r.w,r.y+r.h,r.x,r.y+r.h);ln('ROOMS',r.x,r.y+r.h,r.x,r.y);});
+    its.filter(i=>i.t==='line').forEach(w=>ln('LINES',w.x1,w.y1,w.x2,w.y2));its.filter(i=>i.t==='axis').forEach(w=>ln('AXES',w.x1,w.y1,w.x2,w.y2));its.filter(i=>i.t==='beam').forEach(w=>ln('BEAMS',w.x1,w.y1,w.x2,w.y2));
+    its.filter(i=>i.t==='poly').forEach(q=>q.pts.forEach((p,i)=>{const o=q.pts[(i+1)%q.pts.length];ln('POLYS',p[0],p[1],o[0],o[1]);}));
     its.filter(i=>i.t==='stair').forEach(t=>{const q=corners(t);q.forEach((p,i)=>{const o=q[(i+1)%4];ln('STAIRS',p[0],p[1],o[0],o[1]);});});
     download(n+'.dxf',d+'0\nENDSEC\n0\nEOF\n','application/dxf');}
   else if(x==='gltf'){new GLTFExporter().parse(G,r=>download(n+'.gltf',JSON.stringify(r),'model/gltf+json'),e=>alert('فشل تصدير GLTF'),{binary:false});}
@@ -506,7 +598,7 @@ function showImp(d,fname){
   const unsup=Object.entries(d.unsup).map(([k,v])=>k+'×'+v).join('، ');
   $('#setbox').innerHTML=`<div class="bh"><h3>استيراد DXF</h3><button class="btn sm alt" id="i_x">إلغاء</button></div>
    <p class="note">الملف: ${esc(fname)} — يُستورد إلى الطابق الحالي. حدّد نوع كل طبقة:</p>`+
-   names.map((n,i)=>`<div class="row"><label>${esc(n)} <small>(${lay.get(n).n} قطعة)</small></label><select data-i="${i}">${opt('wall','جدار',def(n))}${opt('dim','بُعد',def(n))}${opt('ignore','تجاهل',def(n))}</select></div>`).join('')+
+   names.map((n,i)=>`<div class="row"><label>${esc(n)} <small>(${lay.get(n).n} قطعة)</small></label><select data-i="${i}">${opt('wall','جدار',def(n))}${opt('dim','بُعد',def(n))}${opt('line','خط',def(n))}${opt('ignore','تجاهل',def(n))}</select></div>`).join('')+
    `<div class="row"><label>وحدة الملف</label><select id="i_u">${opt('4','مليمتر',String(gu))}${opt('5','سنتيمتر',String(gu))}${opt('6','متر',String(gu))}${opt('1','إنش',String(gu))}${opt('2','قدم',String(gu))}</select></div>
    <div class="row"><label>استيراد النصوص (${texts})</label><input type="checkbox" id="i_t" ${texts?'checked':''} style="width:auto"></div>
    ${unsup?`<p class="note warn">لن تُستورد كيانات غير مدعومة: ${esc(unsup)}</p>`:''}
@@ -525,7 +617,7 @@ function showImp(d,fname){
     out.forEach(o=>{const [a,b]=o.p,x1=a[0]-ox,y1=a[1]-oy,x2=b[0]-ox,y2=b[1]-oy;if(Math.hypot(x2-x1,y2-y1)<.01)return;
       const k=[[x1,y1],[x2,y2]].map(p=>p.map(v=>v.toFixed(3)).join(',')).sort().join('|');if(seen.has(k)&&o.ty==='wall')return;seen.add(k);
       if(o.ty==='wall'){fl.items.push({id:nid(),t:'wall',x1,y1,x2,y2,th:cfg.th,h:fl.h,color:'#c8c2b8'});nw++;}
-      else{fl.items.push({id:nid(),t:'dim',x1,y1,x2,y2});nd++;}});
+      else if(o.ty==='line'){fl.items.push({id:nid(),t:'line',x1,y1,x2,y2});nd++;}else{fl.items.push({id:nid(),t:'dim',x1,y1,x2,y2});nd++;}});
     tx.forEach(t=>fl.items.push({id:nid(),t:'text',x:t.x-ox,y:t.y-oy,s:t.s}));
     $('#set').hidden=true;commit();fitView();status(`تم استيراد ${nw} جداراً و${nd} بُعداً و${tx.length} نصاً من ${fname}`);
   };
@@ -554,7 +646,7 @@ function exportPdf(){
   let sc=+$('#pdf_s').value;if(!sc)sc=[20,50,75,100,150,200,250,500,1000,2000].find(fits);
   if(!sc||!fits(sc)){alert('المخطط لا يتسع على الورقة بهذا المقياس. اختر مقياساً أصغر (رقماً أكبر) أو ورقة A3.');return;}
   const k=1000/sc*MM,off=document.createElement('canvas');off.width=Math.round(W*F);off.height=Math.round(H*F);
-  const c=off.getContext('2d'),sv={cx,view:{...view},sel,draft};
+  const c=off.getContext('2d'),sv={cx,view:{...view},sel,sels,draft};
   try{
     c.setTransform(F,0,0,F,0,0);c.fillStyle='#fff';c.fillRect(0,0,W,H);
     cx=c;printing={W,H:H-tb-mg};sel=null;draft=null;
@@ -566,7 +658,7 @@ function exportPdf(){
     const bin=atob(off.toDataURL('image/jpeg',.92).split(',')[1]),jpg=Uint8Array.from(bin,ch=>ch.charCodeAt(0));
     download(S.name+'.pdf',new Blob([makePdf(jpg,off.width,off.height,mw,mh)],{type:'application/pdf'}));
     status(`تم تصدير PDF بمقياس 1:${sc} على ورقة ${$('#pdf_p').value}`);
-  }finally{cx=sv.cx;printing=null;view=sv.view;sel=sv.sel;draft=sv.draft;draw();}
+  }finally{cx=sv.cx;printing=null;view=sv.view;sel=sv.sel;sels=sv.sels;draft=sv.draft;draw();}
 }
 
 /* ---------- الإعدادات ---------- */
@@ -602,4 +694,4 @@ function boot(){
 new ResizeObserver(()=>{resize();resize3D();}).observe($('#stage'));
 hist=[snapshot()];setView('split');setTool('select');resize();resize3D();rebuild3D();renderPanel();updateErr();camView('persp');
 boot();
-window.__amacad=window.__a3d={get S(){return S;},act,exportAs,findIssues,calc};   // للاختبار
+window.__amacad=window.__a3d={get S(){return S;},get V(){return view;},draw,get sel(){return[sel,[...sels]];},act,exportAs,findIssues,calc};   // للاختبار
