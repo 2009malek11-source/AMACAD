@@ -46,6 +46,7 @@
   <div class="grp">
     <button data-a="new" title="مشروع جديد"><i class="fa-regular fa-file"></i><span>جديد</span></button>
     <button data-a="save" title="حفظ نسخة ملف (الحفظ التلقائي مفعّل)"><i class="fa-regular fa-floppy-disk"></i><span>حفظ</span></button>
+    <button data-a="saveas" title="حفظ باسم (Ctrl+Shift+S)"><i class="fa-regular fa-clone"></i><span>حفظ باسم</span></button>
     <button data-a="undo" title="تراجع (Ctrl+Z)" aria-label="تراجع"><i class="fa-solid fa-rotate-left"></i></button>
     <button data-a="redo" title="إعادة (Ctrl+Y)" aria-label="إعادة"><i class="fa-solid fa-rotate-right"></i></button>
     <button data-a="import" title="استيراد ملف (JSON أو DXF)"><i class="fa-solid fa-file-import"></i><span>استيراد</span></button>
@@ -56,6 +57,7 @@
   </div>
   <div class="grp end">
     <label class="srch"><i class="fa-solid fa-magnifying-glass"></i><input id="gsearch" placeholder="بحث في المشاريع" aria-label="بحث في المشاريع"></label>
+    <button id="lang" title="اللغة / Language" aria-label="Language"><i class="fa-solid fa-language"></i><span>EN</span></button>
     <button id="bell" title="الأخطاء والتنبيهات" aria-label="الأخطاء والتنبيهات"><i class="fa-regular fa-bell"></i><em id="bcount" data-n="0"></em></button>
     <button data-a="settings" title="الإعدادات والحساب المحلي" aria-label="الإعدادات"><i class="fa-regular fa-circle-user"></i></button>
     <button data-a="help" title="المساعدة" aria-label="المساعدة"><i class="fa-regular fa-circle-question"></i></button>
@@ -114,6 +116,9 @@
       <button data-t="column" title="عمود (C)"><i class="fa-solid fa-square"></i>عمود</button>
       <button data-t="beam" title="كمرة (B)"><i class="fa-solid fa-grip-lines"></i>كمرة</button>
       <button data-t="stair" title="سلم (S)"><i class="fa-solid fa-stairs"></i>سلم</button>
+      <button data-t="roof" title="سقف (اسحب مستطيلاً)"><i class="fa-solid fa-house-chimney"></i>سقف</button>
+      <button data-t="found" title="أساس شريطي (نقطتان)"><i class="fa-solid fa-minus"></i>أساس</button>
+      <button data-t="footing" title="قاعدة منفصلة"><i class="fa-solid fa-square-full"></i>قاعدة</button>
       <button data-t="axis" title="محور (X)"><i class="fa-solid fa-crosshairs"></i>محور</button>
       <button data-t="guide" title="خط مساعدة (G) — يلتقط إليه Snap ولا يُطبع"><i class="fa-solid fa-ruler-horizontal"></i>مساعدة</button>
       <button data-t="dim" title="أبعاد (M)"><i class="fa-solid fa-arrows-left-right"></i>أبعاد</button>
@@ -141,6 +146,7 @@
         <div class="vbar" id="vbar">
           <button data-c="persp">منظوري</button><button data-c="top">علوي</button><button data-c="front">أمامي</button>
           <button data-c="back">خلفي</button><button data-c="side">جانبي</button><button data-c="inside">داخلي</button>
+          <span class="vsep"></span><button data-sh="mat" class="on" title="عرض بألوان المواد">خامات</button><button data-sh="plain" title="عرض عادي بلون موحد">عادي</button><button data-sh="wire" title="عرض هيكلي">هيكلي</button><button data-sh="iso" title="عرض العناصر المحددة فقط">المحدد فقط</button>
         </div>
         <div id="gl"></div>
       </div>
